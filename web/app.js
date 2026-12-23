@@ -86,7 +86,37 @@ function prediction() {
 function chip(value) {
   return node('em', value, value==='W'?'wicket':[4,6].includes(value)?'boundary':'');
 }
+for (const button of document.querySelectorAll('.switcher button')) {
+  button.onclick = () => {
+    $('main').dataset.view = button.dataset.view;
+    for (const option of document.querySelectorAll('.switcher button')) {
+      option.setAttribute('aria-pressed', String(option === button));
+    }
+    if (button.dataset.view === 'chat') $('#messages').scrollTop = $('#messages').scrollHeight;
+  };
+}
+
+function tracker() {
+  const recent = balls.slice(0,12).reverse();
+  const runs = recent.reduce((sum,b)=>sum+b.runs,0);
+  const wickets = recent.filter(b=>b.wicket).length;
+  $('#period').textContent = runs+' runs · '+wickets+' wkts';
+  $('#span').textContent = recent.length+' '+(recent.length===1?'delivery':'deliveries')+' incl. extras';
+  const bars = $('#bars');
+  bars.setAttribute('aria-label', 'Oldest to newest. '+recent.map(b=>b.commentary).join('. '));
+  bars.replaceChildren(...recent.map(b=>{
+    const col = node('div','',b.wicket?'lost':b.runs>=4?'big':'');
+    const bar = node('div','');
+    bar.style.height = (b.wicket?16:4+b.runs*7)+'px';
+    col.append(node('small',b.outcome),bar);
+    return col;
+  }));
+}
 function feed() {
+  if (!balls.length) return;
+  const current = balls[0];
+  $('#latest').replaceChildren(node('small','LAST BALL'),node('b',current.commentary));
+  tracker();
   $('#feed').replaceChildren(...balls.map(b => {
     const row = node('div','','entry');
     row.append(node('small',b.state.overs),chip(b.outcome),node('div',b.commentary),
@@ -123,6 +153,10 @@ function render(b) {
     const need = s.first.runs+1-s.runs;
     text = 'Mumbai '+s.first.runs+'/'+s.first.wickets+' · '+(s.done?
       (need<=0?'Delhi win':need===1?'Tie':'Mumbai win'):'Delhi need '+need+' off '+(30-s.legal));
+  }
+  if (s.first && !s.done) {
+    const required = 6*(s.first.runs+1-s.runs)/(30-s.legal);
+    text += ' · RRR '+required.toFixed(2);
   }
   $('#target').textContent = text;
   $('#chips').replaceChildren(...b.recent.map(chip));
@@ -185,7 +219,9 @@ if (Speech) {
     mic.start();
   };
 }
+let recoveryTimer;
 function retry() {
+  $('#recovery').hidden=true;
   connected=false;
   $('#status').textContent=last?'Saved · '+new Date(last.ts).toLocaleTimeString():'Reconnecting…';
   if (last) prediction();
@@ -201,6 +237,7 @@ async function connect() {
       balls=[match.latest];
       render(match.latest);
     }
+    const resumeFrom = last.seq;
     const ws = new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws?matchId=demo&since='+last.seq);
     ws.onclose=retry;
     ws.onopen=()=>{
@@ -226,6 +263,14 @@ async function connect() {
         connected=b.seq>=head;
         if (connected) $('#status').textContent='● LIVE';
         render(b);
+        if (b.seq===head && head>resumeFrom) {
+          const count = head-resumeFrom;
+          const banner = $('#recovery');
+          banner.textContent='Back live · Recovered '+count+(count===1?' delivery':' deliveries');
+          banner.hidden=false;
+          clearTimeout(recoveryTimer);
+          recoveryTimer=setTimeout(()=>banner.hidden=true,6500);
+        }
       } else if (b.type==='commentary') {
         const row=balls.find(x=>x.seq===b.seq);
         if (row) { row.commentary=b.commentary; feed(); }
@@ -237,6 +282,7 @@ async function connect() {
 }
 account();
 if (last) { balls=[last]; render(last); }
+else for (const btn of document.querySelectorAll('#choices button')) btn.disabled=true;
 connect();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 function summary(data) {

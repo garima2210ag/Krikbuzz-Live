@@ -6,29 +6,42 @@
 <link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
 <header><nav><strong><img src="/icon.svg" width="32" alt="">krikbuzz <i>LIVE</i></strong><button id="account">Sign in</button></nav></header>
-<main>
+<main data-view="live">
 <div class="row"><h1>Mumbai Tide <span>vs</span> Delhi Blaze</h1><small id="status" role="status">Connecting…</small></div>
+<div id="recovery" role="status" hidden></div>
 <section class="hero">
 <div class="row"><b id="team">Loading match…</b><label id="game">T5 • SIMULATION</label></div>
 <div class="score" aria-live="polite" aria-atomic="true"><strong id="runs">–/–</strong><div><b id="overs">–</b> overs<br>CRR <b id="rate">–</b></div></div>
 <div id="target">Waiting for the first delivery</div>
 <div class="ribbon"><div id="chips"></div><b id="total"></b></div>
+<div id="latest" aria-label="Latest delivery"></div>
 </section>
-<details class="card"><summary>Batting scorecard</summary><div id="batting"></div></details>
+<div class="switcher" role="group" aria-label="Match view">
+<button aria-pressed="true" data-view="live">Live</button>
+<button aria-pressed="false" data-view="picks">Picks</button>
+<button aria-pressed="false" data-view="ask">Ask</button>
+<button aria-pressed="false" data-view="chat">Chat</button>
+</div>
+<details data-panel="live" class="card"><summary>Batting scorecard</summary><div id="batting"></div></details>
 <div class="grid">
 <article>
-<section class="card" id="prediction"><div class="row"><h2 id="pickTitle">Predict the over</h2><small>+10 exact · +3 adjacent</small></div>
+<section class="card" data-panel="picks" id="prediction"><div class="row"><h2 id="pickTitle">Predict the over</h2><small>+10 exact · +3 adjacent</small></div>
 <div id="choices"><button>0-5</button><button>6-10</button><button>11+</button></div>
 <small id="pickNote" role="status">Choose a runs range before the first delivery.</small></section>
-<section class="card"><div class="row"><h2>Ball by ball</h2><small id="seq"></small></div><div id="feed"></div></section>
+<section class="card" data-panel="live" id="pulse">
+<div class="row"><h2>Run tracker</h2><small id="period"></small></div>
+<div id="bars" role="img" aria-label="Waiting for deliveries"></div>
+<div class="row"><small id="span"></small><small>Latest →</small></div>
+</section>
+<section class="card" data-panel="live"><div class="row"><h2>Ball by ball</h2><small id="seq"></small></div><div id="feed"></div></section>
 </article>
 <aside>
-<section class="card" id="summary" hidden></section>
-<section class="card"><h2>Ask the match</h2><p id="answer" role="status">Ask about the score, target or latest ball.</p>
+<section class="card" data-panel="live" id="summary" hidden></section>
+<section class="card" data-panel="ask"><h2>Ask the match</h2><p id="answer" role="status">Ask about the score, target or latest ball.</p>
 <form id="ask"><input aria-label="Your question" placeholder="Who is the top scorer?" maxlength="240" required><button type="button" id="voice" hidden aria-label="Ask by voice">Mic</button><button>Ask</button></form>
 <div class="quick"><button>Top scorer</button><button>Run rate</button><button>Last ball</button></div></section>
-<section class="card"><h2>Leaderboard</h2><small>All demo games · points</small><div id="board">No scores yet</div></section>
-<section class="card"><h2>Fan chat</h2><div id="messages" role="log">Start the conversation</div><form id="chat"><input aria-label="Message" maxlength="280" placeholder="Join the conversation…" required><button>Send</button></form></section>
+<section class="card" data-panel="picks"><h2>Leaderboard</h2><small>All demo games · points</small><div id="board">No scores yet</div></section>
+<section class="card" data-panel="chat"><h2>Fan chat</h2><div id="messages" role="log">Start the conversation</div><form id="chat"><input aria-label="Message" maxlength="280" placeholder="Join the conversation…" required><button>Send</button></form></section>
 </aside></div>
 <footer id="mode"></footer>
 </main>

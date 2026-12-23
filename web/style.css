@@ -57,3 +57,46 @@ dialog::backdrop{background:#0e1e36aa}
 footer{text-align:center;padding:10px 0 28px}
 @media(max-width:740px){.grid{display:flex;flex-direction:column;gap:0}article{display:contents}aside{order:1}article section:last-child{order:2}.hero,.card{padding:16px}#chips{gap:5px}em{width:29px;height:29px}label{font-size:10px}#team{font-size:17px}.row small{text-align:right}nav strong{font-size:21px}input{font-size:16px}}
 summary{cursor:pointer;font-weight:700}details.card{padding:14px 20px}
+
+/* Compact match centre */
+.switcher{display:none}
+#recovery{background:#d6fadf;color:#075735;border-radius:10px;padding:10px 16px;margin-bottom:12px;font-weight:650}
+#latest{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:13px;border-top:1px solid #ffffff33}
+#latest small{color:var(--green);font:700 11px monospace;letter-spacing:1px;white-space:nowrap}
+#latest b{font-weight:520;overflow-wrap:anywhere}
+#bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;align-items:end;height:76px;border-bottom:1px solid var(--line);margin:5px 0 8px;background:repeating-linear-gradient(to top,transparent 0 20px,#ecf0f3 20px 21px)}
+#bars small{font:600 12px monospace}
+#bars>div{text-align:center}
+#bars>div>div{border-radius:5px 5px 0 0;background:#557f9e}
+#bars .big>div{background:#13926b}
+#bars .lost>div{background:#df425c}
+#bars .lost small{color:#ae2241}
+#feed .entry:first-child{background:#eef9f4;margin:14px -8px 0;border:0;border-radius:10px;padding:12px 8px}
+#feed .entry>div{overflow-wrap:anywhere;min-width:0}
+#board .entry:first-child{color:#09634f;font-weight:700}
+#status{flex-shrink:0;max-width:40%}
+@media(max-width:740px){
+  .switcher{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;background:#dfe7ed;border-radius:14px;padding:4px;margin-bottom:12px;position:sticky;top:4px;z-index:2}
+  .switcher button{background:transparent;border:0;padding:11px 2px;font-size:14px}
+  .switcher button[aria-pressed=true]{background:var(--ink);color:white}
+  main[data-view=live] [data-panel]:not([data-panel=live]),
+  main[data-view=picks] [data-panel]:not([data-panel=picks]),
+  main[data-view=ask] [data-panel]:not([data-panel=ask]),
+  main[data-view=chat] [data-panel]:not([data-panel=chat]){display:none}
+  .grid{display:block}
+  article{display:block}
+  nav{height:58px}
+  h1{margin:13px 0;font-size:17px}
+  .hero,.card{margin-bottom:12px;border-radius:15px}
+  #latest{margin-top:12px;padding-top:10px;font-size:14px}
+  #target{font-size:14px}
+  #game{text-align:right}
+  #bars{gap:3px}
+  #bars small{font-size:11px}
+  .score{gap:17px}
+  #messages{max-height:40vh}
+  .entry{font-size:14px}
+  #feed .entry{gap:6px}
+  #pickTitle{font-size:17px}
+  #ask button{padding-inline:9px}
+}
