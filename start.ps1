@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (!(Test-Path .venv\Scripts\python.exe)) {
-    py -3.12 -m venv .venv
-    if ($LASTEXITCODE) { throw 'Install Python 3.12 with its Windows launcher.' }
+    python -m venv .venv
+    if ($LASTEXITCODE) { throw 'Install Python 3.12 or 3.13.' }
 }
 $python = '.\.venv\Scripts\python.exe'
 & $python -m pip install -r requirements.txt

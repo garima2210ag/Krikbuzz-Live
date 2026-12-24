@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INT,expires INT);
 CREATE TABLE IF NOT EXISTS balls(seq INTEGER PRIMARY KEY,body TEXT,line TEXT,generated INT);
 CREATE TABLE IF NOT EXISTS picks(game INT,innings INT,over INT,uid INT,bucket TEXT,points INT,
  PRIMARY KEY(game,innings,over,uid));
+CREATE TABLE IF NOT EXISTS pending_lines(seq INTEGER PRIMARY KEY, attempts INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS summaries(seq INTEGER PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS chat(id INTEGER PRIMARY KEY,uid INT,text TEXT,ts REAL);
 """)
@@ -35,7 +36,8 @@ def one(sql,*args):
 
 def unpack(row):
     b = json.loads(row["body"])
-    b.update(commentary=row["line"], generated=bool(row["generated"]))
+    b.update(commentary=row["line"], generated=bool(row["generated"]),
+             commentarySource={0:"fallback",1:"model",2:"cache"}[row["generated"]])
     return b
 
 
@@ -60,11 +62,105 @@ def broadcast(event):
             queue.put_nowait(payload)
 
 
-async def annotate(b):
-    line, generated = await ai.commentary(b)
+# Cache the complete input to the commentary prompt. Never reuse by runs alone.
+line_cache = {}
+
+
+def remember_line(b, line):
+    if not ai.checked_line(b, line)[1]:
+        return
+    variants = line_cache.setdefault(ai.description(b), [])
+    if line not in variants and len(variants) < 6:
+        variants.append(line)
+
+
+def cached_line(b):
+    variants = line_cache.get(ai.description(b))
+    return variants[b["seq"] % len(variants)] if variants else None
+
+
+def warm_cache():
+    line_cache.clear()
+    # Rebuild from original model outputs only. Exclude placeholders and copies.
+    for row in db.execute("SELECT * FROM balls WHERE generated=1 ORDER BY seq DESC LIMIT 1500"):
+        remember_line(unpack(row), row["line"])
+
+
+def repair_cached():
+    # Bound the work per pass during long outages.
+    repaired = []
+    rows = db.execute("""SELECT b.* FROM pending_lines p JOIN balls b ON b.seq=p.seq
+                         ORDER BY p.seq LIMIT 256""").fetchall()
     with db:
-        db.execute("UPDATE balls SET line=?,generated=? WHERE seq=?", (line,generated,b["seq"]))
-    broadcast(dict(type="commentary",seq=b["seq"],commentary=line,generated=generated))
+        for row in rows:
+            b = unpack(row)
+            line = cached_line(b)
+            if not line:
+                continue
+            db.execute("UPDATE balls SET line=?,generated=2 WHERE seq=?",(line,b["seq"]))
+            db.execute("DELETE FROM pending_lines WHERE seq=?",(b["seq"],))
+            repaired.append(dict(type="commentary",seq=b["seq"],commentary=line,
+                                 generated=True,commentarySource="cache"))
+    for event in repaired:
+        broadcast(event)
+    return len(repaired)
+
+
+commentary_busy = False
+resume_at = 0.0
+failures = 0
+
+
+def pending_batch():
+    # Always give fresh deliveries a chance, then recover the oldest gaps.
+    rows = db.execute("""
+        WITH fresh AS (SELECT seq FROM pending_lines ORDER BY seq DESC LIMIT 4),
+        older AS (SELECT seq FROM pending_lines WHERE seq NOT IN (SELECT seq FROM fresh)
+                  ORDER BY attempts,seq LIMIT 8)
+        SELECT * FROM balls WHERE seq IN (SELECT seq FROM fresh UNION SELECT seq FROM older)
+        ORDER BY seq
+    """)
+    return [unpack(row) for row in rows]
+
+
+async def annotate():
+    global commentary_busy, resume_at, failures
+    if commentary_busy:
+        return
+    repaired = repair_cached()
+    if repaired:
+        print("AI cache filled",repaired,"pending deliveries",flush=True)
+    if time.monotonic() < resume_at:
+        return
+    commentary_busy = True
+    try:
+        events = pending_batch()
+        if not events:
+            return
+        results = await ai.commentary_batch(events)
+        accepted = []
+        with db:
+            for b,(line,generated) in zip(events,results):
+                seq = b["seq"]
+                if generated:
+                    db.execute("UPDATE balls SET line=?,generated=1 WHERE seq=?", (line,seq))
+                    db.execute("DELETE FROM pending_lines WHERE seq=?", (seq,))
+                    remember_line(b,line)
+                    accepted.append(dict(type="commentary",seq=seq,commentary=line,
+                                         generated=True,commentarySource="model"))
+                else:
+                    db.execute("UPDATE pending_lines SET attempts=attempts+1 WHERE seq=?", (seq,))
+        for msg in accepted:
+            broadcast(msg)
+        repair_cached()
+        failures = 0 if accepted else failures+1
+        delay = 0 if accepted else min(60, 5*2**min(failures-1,4))
+        resume_at = time.monotonic()+delay
+        remaining = one("SELECT count(*) FROM pending_lines")[0]
+        print(f"AI through {events[-1]['seq']} | accepted {len(accepted)}/{len(events)} "
+              f"| pending {remaining} | cooldown {delay}s",flush=True)
+    finally:
+        commentary_busy = False
 
 
 async def summarize(b):
@@ -82,9 +178,14 @@ async def summarize(b):
 def tick():
     last = latest()
     b = cricket.deliver(last["state"] if last else cricket.start(),last["seq"]+1 if last else 1)
-    b.update(ts=int(time.time()*1000),commentary=ai.description(b),generated=False)
+    hit = cached_line(b) if ai.ENABLED else None
+    b.update(ts=int(time.time()*1000),commentary=hit or ai.description(b),
+             generated=bool(hit),commentarySource="cache" if hit else "fallback")
     with db:
-        db.execute("INSERT INTO balls VALUES(?,?,?,0)",(b["seq"],json.dumps(b),b["commentary"]))
+        db.execute("INSERT INTO balls VALUES(?,?,?,?)",
+                   (b["seq"],json.dumps(b),b["commentary"],2 if hit else 0))
+        if ai.ENABLED and not hit:
+            db.execute("INSERT INTO pending_lines(seq) VALUES(?)",(b["seq"],))
         if b["complete"]:
             key = b["game"],b["innings"],b["over"]
             for bucket in cricket.BUCKETS:
@@ -93,14 +194,24 @@ def tick():
     broadcast(b)
     if b["complete"]:
         broadcast(dict(type="leaderboard",leaderboard=board()))
-    for job in ([annotate, summarize] if b["state"]["done"] else [annotate]):
-        task = asyncio.create_task(job(b))
+    jobs = []
+    if ai.ENABLED and b["seq"] % 4 == 0:
+        jobs.append(annotate())
+    if b["state"]["done"]:
+        jobs.append(summarize(b))
+    for job in jobs:
+        task = asyncio.create_task(job)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
     return b
 
 
 async def simulator(app):
+    if ai.ENABLED:
+        warm_cache()
+        filled = repair_cached()
+        print("AI cache | patterns",len(line_cache),"| recovered",filled,
+              "| pending",one("SELECT count(*) FROM pending_lines")[0],flush=True)
     async def loop():
         while True:
             await asyncio.sleep(float(os.getenv("INTERVAL","2.5")))

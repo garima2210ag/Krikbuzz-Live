@@ -73,3 +73,102 @@ class Contract(unittest.IsolatedAsyncioTestCase):
             with server.db:
                 server.db.execute("UPDATE users SET role='admin'")
             await post(path+"simulate",{})
+
+
+class Gemma(unittest.IsolatedAsyncioTestCase):
+    def test_final_only(self):
+        ai = server.ai
+        parts = [{"thought":True,"text":"draft"},{"text":"final"}]
+        payload = {"candidates":[{"finishReason":"STOP","content":{"parts":parts}}]}
+        self.assertEqual(ai.final_text(payload),"final")
+        parts.pop()
+        self.assertEqual(ai.final_text(payload),"")
+        self.assertEqual(ai.final_text({}),"")
+
+    async def test_batch(self):
+        ai = server.ai
+        events = [cricket.deliver(cricket.start(),i,v) for i,v in enumerate([6,4,1,0],1)]
+        reply = '{"1":"Six for Ishan!","2":"Six for Ishan!","3":"A single for Ishan.","4":"Draft: 999"}'
+        with patch.object(ai,"generate",AsyncMock(return_value=reply)):
+            results = await ai.commentary_batch(events)
+        self.assertEqual([flag for _,flag in results],[True,False,True,False])
+        self.assertEqual(results[1][0],ai.description(events[1]))
+
+    async def test_retry_against_local_stub(self):
+        ai = server.ai
+        requests = []
+        async def stub(request):
+            requests.append(await request.json())
+            if len(requests)==1:
+                return server.web.Response(status=503)
+            return server.web.json_response({"candidates":[{"finishReason":"STOP",
+                "content":{"parts":[{"thought":True,"text":"draft"},{"text":"SAFE"}]}}]})
+        app = server.web.Application()
+        app.router.add_post("/model",stub)
+        async with TestServer(app) as provider:
+            with patch.multiple(ai,KEY="dummy",ENABLED=True,NATIVE=True,
+                                ENDPOINT=str(provider.make_url("/model"))):
+                self.assertEqual(await ai.generate("Moderate","hi"),"SAFE")
+        self.assertEqual(len(requests),2)
+        self.assertEqual(requests[0]["generationConfig"]["thinkingConfig"]["thinkingLevel"],"minimal")
+
+
+class Recovery(unittest.IsolatedAsyncioTestCase):
+    @patch("cricket.choice",return_value="Wd")
+    async def test_recovery_after_failure(self, _choice):
+        import sqlite3
+        import asyncio
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+            CREATE TABLE balls(seq INTEGER PRIMARY KEY,body TEXT,line TEXT,generated INT);
+            CREATE TABLE pending_lines(seq INTEGER PRIMARY KEY,attempts INTEGER DEFAULT 0);
+        """)
+        ai = server.ai
+        with patch.multiple(server,db=db,resume_at=0,failures=0), patch.object(ai,"ENABLED",True):
+            with patch.object(ai,"commentary_batch",AsyncMock(return_value=[("fallback",False)]*4)) as provider:
+                for _ in range(4):
+                    server.tick()
+                await asyncio.gather(*server.tasks)
+                self.assertEqual(len(server.pending_batch()),4)
+                await server.annotate()
+                self.assertEqual(provider.await_count,1)
+            server.resume_at = 0
+            with patch.object(ai,"commentary_batch",AsyncMock(return_value=[("accepted",True)]*8)):
+                for _ in range(4):
+                    server.tick()
+                await asyncio.gather(*server.tasks)
+                self.assertEqual(server.pending_batch(),[])
+                self.assertEqual(server.one("SELECT sum(generated) FROM balls")[0],8)
+                self.assertEqual(server.latest()["seq"],8)
+        db.close()
+
+
+class CacheTest(unittest.IsolatedAsyncioTestCase):
+    async def test_cache_during_outage(self):
+        import sqlite3
+        import json
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        db.executescript("""
+            CREATE TABLE balls(seq INTEGER PRIMARY KEY,body TEXT,line TEXT,generated INT);
+            CREATE TABLE pending_lines(seq INTEGER PRIMARY KEY,attempts INTEGER DEFAULT 0);
+        """)
+        with patch.multiple(server,db=db,line_cache={},resume_at=float("inf")), \
+             patch.object(server.ai,"ENABLED",True), patch("cricket.choice",return_value=6), \
+             patch.object(server.ai,"commentary_batch",AsyncMock()) as provider:
+            for seq in [1,2]:
+                b = cricket.deliver(cricket.start(),seq,6)
+                db.execute("INSERT INTO balls VALUES(?,?,?,?)",
+                           (seq,json.dumps(b),"Six for Ishan!" if seq==1 else "fallback",int(seq==1)))
+            db.execute("INSERT INTO pending_lines(seq) VALUES(2)")
+            server.warm_cache()
+            await server.annotate()
+            self.assertEqual(server.latest()["commentarySource"],"cache")
+            self.assertEqual(server.pending_batch(),[])
+            self.assertEqual(server.tick()["commentary"],"Six for Ishan!")
+            self.assertEqual(server.latest()["commentarySource"],"cache")
+            for other in [dict(b,batter="Arjun"),dict(b,outcome=4)]:
+                self.assertIsNone(server.cached_line(other))
+            provider.assert_not_awaited()
+        db.close()

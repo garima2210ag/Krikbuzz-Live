@@ -4,7 +4,7 @@ A five-over Mumbai Tide vs Delhi Blaze simulator. One origin serves the phone UI
 
 ## First run on Windows
 
-Extract the whole folder and open PowerShell there. Install Python 3.12 with the Python launcher. Run
+Extract the whole folder and open PowerShell there. Use Python 3.12 or 3.13 on PATH. Run
 
 ```powershell
 .\start.ps1
@@ -13,7 +13,7 @@ Extract the whole folder and open PowerShell there. Install Python 3.12 with the
 If PowerShell restricts scripts, use these direct commands for local practice mode.
 
 ```powershell
-py -3.12 -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe server.py
 ```
@@ -35,11 +35,11 @@ Signup is open. For a disposable local fan, register fan@example.test with passw
 
 ## AI setup
 
-Copy .env.example to .env. Enter raw values without quotes for AI_URL (full HTTPS OpenAI-compatible chat completions URL), AI_MODEL (model ID), and AI_KEY (private provider key). start.ps1 and Docker Compose load these. With direct python commands, export all three environment variables in that shell first. Never paste credentials into frontend files, commits, chat or screenshots.
+Copy .env.example to .env. For Google Gemma, set AI_KEY only, leaving AI_URL and AI_MODEL empty. Default model is gemma-4-26b-a4b-it. For a different OpenAI-compatible provider set all three explicitly with its matching key. Use unquoted values. start.ps1 and Docker Compose load these. With direct python commands, export all three environment variables in that shell first. Never paste credentials into frontend files, commits, chat or screenshots.
 
-Practice mode is automatic if any value is absent. It uses deterministic commentary, common question patterns, ranked highlights and a basic chat filter. **Practice mode does not satisfy the AI requirements.** With credentials, verify generated=true on commentary WebSocket frames and summaries. Check model dashboard requests, test ambiguous and abusive chat, and ask a paraphrased question plus an impossible one. Configured status alone proves nothing. Invalid model output triggers fallbacks. Moderation provider failure returns 503. The template validator may reject even plausible responses. Measure acceptance before submission.
+Practice mode is automatic if AI_KEY is absent. It uses deterministic commentary, common question patterns, ranked highlights and a basic chat filter. **Practice mode does not satisfy the AI requirements.** With credentials, verify generated=true on commentary WebSocket frames and summaries. Check model dashboard requests, test ambiguous and abusive chat, and ask a paraphrased question plus an impossible one. Configured status alone proves nothing. Invalid model output triggers fallbacks. Moderation provider failure returns 503. The template validator may reject even plausible responses. Measure acceptance before submission.
 
-Budget for 24 commentary calls per minute, 34,560 per day plus Q&A, summaries and moderation. Confirm daily quotas, latency, token costs and billing alerts before leaving it on. User questions and unfiltered chat can be sent to the configured provider. Disclose that before public use.
+Each fourth delivery triggers a background request for four independent calls keyed by sequence number. The first waits up to 7.5 seconds plus inference at the default pace. Rejected or unavailable lines keep the factual placeholder with generated=false. Expect 8,640 requests per day before retries, summaries and interactive traffic. The process caps background requests at 11,000 and interactive requests at 2,900 per rolling day, each at 14 per minute. Counters reset on restart. These limits cannot ensure provider availability, token limits or project-wide usage. Use a free-tier project only. User questions and unfiltered chat can be sent to the configured provider. Disclose that before public use.
 
 ## Tests
 
@@ -71,3 +71,5 @@ Use a dedicated always-on host with persistent storage. Keep one replica. On a L
 ## AI usage log
 
 23 December 2026 — OpenAI Codex produced the initial implementation, tests, deployment examples and documentation from the competition brief. Codex ran local Python tests and socket checks. Browser, live AI and public deployment validation remain outstanding. Record your own reviews, changes, prompts and test outcomes here. Only attest to work you understand and can honestly claim under the rules.
+
+25 December 2026 — Codex added a Gemma REST adapter, four-delivery batching, request limits and local stub tests. Live acceptance rates require validation.
