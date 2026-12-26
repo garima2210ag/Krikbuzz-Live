@@ -172,3 +172,22 @@ class CacheTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(server.cached_line(other))
             provider.assert_not_awaited()
         db.close()
+
+
+class Moderation(unittest.IsolatedAsyncioTestCase):
+    async def test_backup_and_cache(self):
+        ai = server.ai
+        provider = AsyncMock(side_effect=["","SAFE","BLOCK"])
+        with patch.multiple(ai,ENABLED=True,NATIVE=True,generate=provider,decisions={}):
+            self.assertTrue(await ai.allowed("What a finish!"))
+            self.assertTrue(await ai.allowed("What a finish!"))
+            self.assertEqual(provider.await_count,2)
+            self.assertEqual(provider.await_args.kwargs["endpoint"],ai.BACKUP)
+            self.assertFalse(await ai.allowed("Go away forever"))
+            self.assertEqual(provider.await_count,3)
+
+    async def test_unavailable_never_approves(self):
+        ai = server.ai
+        with patch.multiple(ai,ENABLED=True,NATIVE=True,generate=AsyncMock(return_value=""),decisions={}):
+            with self.assertRaises(RuntimeError):
+                await ai.allowed("unchecked")

@@ -399,7 +399,8 @@ async def api(r):
 
 async def info(r):
     if r.path.endswith("health"):
-        return web.json_response({"status":"ok"})
+        return web.json_response({"status":"ok"}, headers={
+            "X-Server-Time-Ms":str(time.time_ns()//1_000_000),"Cache-Control":"no-store"})
     summary = one("SELECT body FROM summaries ORDER BY seq DESC LIMIT 1")
     return web.json_response({"matches":[dict(id="demo",summary=json.loads(summary[0]) if summary else None,teams=cricket.TEAMS,latest=latest(),aiConfigured=ai.ENABLED)]})
 
